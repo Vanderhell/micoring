@@ -90,7 +90,7 @@ static int run_test(const char *name, test_fn_t fn)
 
 #define RUN_TEST(name) run_test(#name, name)
 
-MRING_DEFINE_TYPED(u8ring, uint8_t); MRING_DEFINE_TYPED(u32ring, uint32_t)
+MRING_DEFINE_TYPED(u8ring, uint8_t) MRING_DEFINE_TYPED(u32ring, uint32_t)
 
 typedef struct {
     uint16_t sensor_id;
@@ -289,10 +289,13 @@ TEST(test_typed_wrapper_struct_match)
     mring_t local_ring;
     sample_t sample = { 1U, 2U, 3U };
     sample_t out;
+    sample_t peeked;
 
     memset(storage_sample, 0, sizeof(storage_sample));
     ASSERT_EQ_INT(MRING_OK, mring_init(&local_ring, storage_sample, sizeof(storage_sample), 4U, sizeof(sample_t)));
     ASSERT_EQ_INT(MRING_OK, sample_ring_push(&local_ring, sample));
+    ASSERT_EQ_INT(MRING_OK, sample_ring_peek(&local_ring, &peeked));
+    ASSERT_EQ_INT(1, (int)peeked.sensor_id);
     ASSERT_EQ_INT(MRING_OK, sample_ring_pop(&local_ring, &out));
     ASSERT_EQ_INT(1, (int)out.sensor_id);
     ASSERT_EQ_INT(3, (int)out.reading);
@@ -301,6 +304,7 @@ TEST(test_typed_wrapper_struct_match)
 
 TEST(test_overwrite_supported_in_single_context)
 {
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SINGLE_CONTEXT
     uint32_t value = 0U;
     uint32_t out = 0U;
     setup_ring_u32();
@@ -311,6 +315,11 @@ TEST(test_overwrite_supported_in_single_context)
     ASSERT_EQ_INT(MRING_OK, mring_push_overwrite(&ring, &value));
     ASSERT_EQ_INT(MRING_OK, mring_pop(&ring, &out));
     ASSERT_EQ_INT(1, (int)out);
+#else
+    uint32_t value = 0U;
+    setup_ring_u32();
+    ASSERT_EQ_INT(MRING_ERR_UNSUPPORTED, mring_push_overwrite(&ring, &value));
+#endif
     return 0;
 }
 

@@ -66,7 +66,7 @@ static void *mring_slot_ptr(const mring_t *ring, uint32_t counter)
     return ring->storage + mring_slot_offset(ring, counter);
 }
 
-#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_ATOMIC
+#if MRING_CONCURRENCY_MODE != MRING_CONCURRENCY_SINGLE_CONTEXT
 static uint32_t mring_atomic_load_acquire32(const uint32_t *value)
 {
 #if MRING_HAVE_USER_ATOMICS
@@ -77,6 +77,25 @@ static uint32_t mring_atomic_load_acquire32(const uint32_t *value)
     return __atomic_load_n(value, __ATOMIC_ACQUIRE);
 #elif defined(_MSC_VER)
     _ReadBarrier();
+    return (uint32_t)_InterlockedCompareExchange((volatile long *)value, 0L, 0L);
+#else
+#error "MRING SPSC atomic mode requires GCC/Clang, MSVC, or user atomic hooks"
+#endif
+}
+
+static uint32_t mring_atomic_load_relaxed32(const uint32_t *value)
+{
+#if MRING_HAVE_USER_ATOMICS
+#if defined(MRING_USER_ATOMIC_LOAD_RELAXED32)
+    return MRING_USER_ATOMIC_LOAD_RELAXED32(value);
+#else
+    return MRING_USER_ATOMIC_LOAD_ACQUIRE32(value);
+#endif
+#elif defined(MRING_TEST_FORCE_UNSUPPORTED_ATOMICS)
+#error "MRING SPSC atomic mode requires GCC/Clang, MSVC, or user atomic hooks"
+#elif defined(__clang__) || defined(__GNUC__)
+    return __atomic_load_n(value, __ATOMIC_RELAXED);
+#elif defined(_MSC_VER)
     return (uint32_t)_InterlockedCompareExchange((volatile long *)value, 0L, 0L);
 #else
 #error "MRING SPSC atomic mode requires GCC/Clang, MSVC, or user atomic hooks"
@@ -98,11 +117,28 @@ static void mring_atomic_store_release32(uint32_t *value, uint32_t next_value)
 #error "MRING SPSC atomic mode requires GCC/Clang, MSVC, or user atomic hooks"
 #endif
 }
+
+static void mring_atomic_store_relaxed32(uint32_t *value, uint32_t next_value)
+{
+#if MRING_HAVE_USER_ATOMICS
+#if defined(MRING_USER_ATOMIC_STORE_RELAXED32)
+    MRING_USER_ATOMIC_STORE_RELAXED32(value, next_value);
+#else
+    MRING_USER_ATOMIC_STORE_RELEASE32(value, next_value);
+#endif
+#elif defined(MRING_TEST_FORCE_UNSUPPORTED_ATOMICS)
+#error "MRING SPSC atomic mode requires GCC/Clang, MSVC, or user atomic hooks"
+#elif defined(__clang__) || defined(__GNUC__)
+    __atomic_store_n(value, next_value, __ATOMIC_RELAXED);
+#elif defined(_MSC_VER)
+    (void)_InterlockedExchange((volatile long *)value, (long)next_value);
+#endif
+}
 #endif
 
 static uint32_t mring_load_head_snapshot(const mring_t *ring)
 {
-#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_ATOMIC
+#if MRING_CONCURRENCY_MODE != MRING_CONCURRENCY_SINGLE_CONTEXT
     return mring_atomic_load_acquire32(&ring->head);
 #else
     return ring->head;
@@ -111,7 +147,7 @@ static uint32_t mring_load_head_snapshot(const mring_t *ring)
 
 static uint32_t mring_load_tail_snapshot(const mring_t *ring)
 {
-#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_ATOMIC
+#if MRING_CONCURRENCY_MODE != MRING_CONCURRENCY_SINGLE_CONTEXT
     return mring_atomic_load_acquire32(&ring->tail);
 #else
     return ring->tail;
@@ -120,7 +156,7 @@ static uint32_t mring_load_tail_snapshot(const mring_t *ring)
 
 static void mring_store_head_publish(mring_t *ring, uint32_t value)
 {
-#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_ATOMIC
+#if MRING_CONCURRENCY_MODE != MRING_CONCURRENCY_SINGLE_CONTEXT
     mring_atomic_store_release32(&ring->head, value);
 #else
     ring->head = value;
@@ -129,7 +165,7 @@ static void mring_store_head_publish(mring_t *ring, uint32_t value)
 
 static void mring_store_tail_publish(mring_t *ring, uint32_t value)
 {
-#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_ATOMIC
+#if MRING_CONCURRENCY_MODE != MRING_CONCURRENCY_SINGLE_CONTEXT
     mring_atomic_store_release32(&ring->tail, value);
 #else
     ring->tail = value;
@@ -138,12 +174,20 @@ static void mring_store_tail_publish(mring_t *ring, uint32_t value)
 
 static uint32_t mring_producer_head(const mring_t *ring)
 {
+#if MRING_CONCURRENCY_MODE != MRING_CONCURRENCY_SINGLE_CONTEXT
+    return mring_atomic_load_relaxed32(&ring->head);
+#else
     return ring->head;
+#endif
 }
 
 static uint32_t mring_consumer_tail(const mring_t *ring)
 {
+#if MRING_CONCURRENCY_MODE != MRING_CONCURRENCY_SINGLE_CONTEXT
+    return mring_atomic_load_relaxed32(&ring->tail);
+#else
     return ring->tail;
+#endif
 }
 
 static uint32_t mring_count_from(uint32_t head, uint32_t tail)
@@ -166,7 +210,7 @@ static int mring_snapshot_count(const mring_t *ring, uint32_t *count_out)
     return 1;
 }
 
-#if defined(MRING_TEST)
+#if defined(MRING_TEST) && MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SINGLE_CONTEXT
 static void mring_assert_invariants(const mring_t *ring)
 {
     uint32_t count = 0U;
@@ -177,6 +221,7 @@ static void mring_assert_invariants(const mring_t *ring)
 
     count = mring_count_from(ring->head, ring->tail);
     assert(count <= ring->capacity);
+    (void)count;
 }
 #else
 static void mring_assert_invariants(const mring_t *ring)
@@ -250,6 +295,16 @@ mring_err_t mring_init(
     candidate.mask = capacity - 1U;
     candidate.head = 0U;
     candidate.tail = 0U;
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_SHADOW || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW
+    candidate.producer_cached_tail = 0U;
+    candidate.consumer_cached_head = 0U;
+#endif
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW
+    if (((uintptr_t)ring % MRING_CACHE_LINE_SIZE) != 0U) return MRING_ERR_INVALID;
+#endif
 
     *ring = candidate;
     mring_assert_invariants(ring);
@@ -334,8 +389,18 @@ mring_err_t mring_push(mring_t *ring, const void *element)
     }
 
     head = mring_producer_head(ring);
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_SHADOW || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW || \
+    (MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED && defined(MRING_EXPERIMENT_PADDED_SHADOW))
+    tail = ring->producer_cached_tail;
+    if (mring_count_from(head, tail) >= ring->capacity) {
+        tail = mring_load_tail_snapshot(ring);
+        ring->producer_cached_tail = tail;
+    }
+#else
     tail = mring_load_tail_snapshot(ring);
-    if (mring_count_from(head, tail) == ring->capacity) {
+#endif
+    if (mring_count_from(head, tail) >= ring->capacity) {
         return MRING_ERR_FULL;
     }
 
@@ -355,7 +420,17 @@ mring_err_t mring_pop(mring_t *ring, void *element)
     }
 
     tail = mring_consumer_tail(ring);
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_SHADOW || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW || \
+    (MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED && defined(MRING_EXPERIMENT_PADDED_SHADOW))
+    head = ring->consumer_cached_head;
+    if (head == tail) {
+        head = mring_load_head_snapshot(ring);
+        ring->consumer_cached_head = head;
+    }
+#else
     head = mring_load_head_snapshot(ring);
+#endif
     if (head == tail) {
         return MRING_ERR_EMPTY;
     }
@@ -418,8 +493,14 @@ mring_err_t mring_push_many(
     size_t *pushed)
 {
     const uint8_t *cursor = (const uint8_t *)elements;
+    size_t count = 0U;
+    size_t first_count = 0U;
+    size_t first_bytes = 0U;
+    size_t total_bytes = 0U;
     size_t bytes = 0U;
-    size_t index = 0U;
+    uint32_t head = 0U;
+    uint32_t tail = 0U;
+    uint32_t free_count = 0U;
 
     if ((ring == NULL) || (pushed == NULL)) {
         return MRING_ERR_NULL;
@@ -437,18 +518,39 @@ mring_err_t mring_push_many(
     if (mring_ranges_overlap(elements, bytes, ring->storage, ring->storage_size)) {
         return MRING_ERR_INVALID;
     }
-
-    for (index = 0U; index < requested; ++index) {
-        mring_err_t status = mring_push(ring, cursor + (index * ring->elem_size));
-        if (status == MRING_ERR_FULL) {
-            return MRING_OK;
-        }
-        if (status != MRING_OK) {
-            return status;
-        }
-        *pushed = *pushed + 1U;
+    /* Only the transferable prefix needs to be addressable by the caller. */
+    head = mring_producer_head(ring);
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_SHADOW || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW || \
+    (MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED && defined(MRING_EXPERIMENT_PADDED_SHADOW))
+    tail = ring->producer_cached_tail;
+    free_count = ring->capacity - mring_count_from(head, tail);
+    if (free_count == 0U) {
+        tail = mring_load_tail_snapshot(ring);
+        ring->producer_cached_tail = tail;
+        free_count = ring->capacity - mring_count_from(head, tail);
     }
-
+#else
+    tail = mring_load_tail_snapshot(ring);
+    free_count = ring->capacity - mring_count_from(head, tail);
+#endif
+    count = requested < (size_t)free_count ? requested : (size_t)free_count;
+    if (count == 0U) {
+        return MRING_OK;
+    }
+    if (!mring_multiply_size(count, ring->elem_size, &total_bytes)) {
+        return MRING_ERR_SIZE;
+    }
+    first_count = count;
+    if (first_count > (size_t)(ring->capacity - (head & ring->mask)))
+        first_count = (size_t)(ring->capacity - (head & ring->mask));
+    (void)mring_multiply_size(first_count, ring->elem_size, &first_bytes);
+    memcpy(mring_slot_ptr(ring, head), cursor, first_bytes);
+    if (count > first_count)
+        memcpy(ring->storage, cursor + first_bytes, total_bytes - first_bytes);
+    mring_store_head_publish(ring, head + (uint32_t)count);
+    *pushed = count;
+    mring_assert_invariants(ring);
     return MRING_OK;
 }
 
@@ -459,8 +561,13 @@ mring_err_t mring_pop_many(
     size_t *popped)
 {
     uint8_t *cursor = (uint8_t *)elements;
+    size_t count = 0U;
+    size_t first_count = 0U;
+    size_t first_bytes = 0U;
+    size_t total_bytes = 0U;
     size_t bytes = 0U;
-    size_t index = 0U;
+    uint32_t head = 0U;
+    uint32_t tail = 0U;
 
     if ((ring == NULL) || (popped == NULL)) {
         return MRING_ERR_NULL;
@@ -469,40 +576,48 @@ mring_err_t mring_pop_many(
     if (requested == 0U) {
         return MRING_OK;
     }
-    if ((elements != NULL) && !mring_multiply_size(requested, ring->elem_size, &bytes)) {
-        return MRING_ERR_SIZE;
+    tail = mring_consumer_tail(ring);
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_SHADOW || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW || \
+    (MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED && defined(MRING_EXPERIMENT_PADDED_SHADOW))
+    head = ring->consumer_cached_head;
+    if (head == tail) {
+        head = mring_load_head_snapshot(ring);
+        ring->consumer_cached_head = head;
     }
-    if ((elements != NULL) && mring_ranges_overlap(elements, bytes, ring->storage, ring->storage_size)) {
-        return MRING_ERR_INVALID;
+#else
+    head = mring_load_head_snapshot(ring);
+#endif
+    if ((elements != NULL) && !mring_multiply_size(requested, ring->elem_size, &bytes)) return MRING_ERR_SIZE;
+    if ((elements != NULL) && mring_ranges_overlap(elements, bytes, ring->storage, ring->storage_size)) return MRING_ERR_INVALID;
+    count = requested < (size_t)mring_count_from(head, tail) ? requested : (size_t)mring_count_from(head, tail);
+    if (count == 0U) return MRING_OK;
+    if ((elements != NULL) && !mring_multiply_size(count, ring->elem_size, &total_bytes)) return MRING_ERR_SIZE;
+    first_count = count;
+    if (first_count > (size_t)(ring->capacity - (tail & ring->mask)))
+        first_count = (size_t)(ring->capacity - (tail & ring->mask));
+    (void)mring_multiply_size(first_count, ring->elem_size, &first_bytes);
+    if (cursor != NULL) {
+        memcpy(cursor, mring_slot_ptr(ring, tail), first_bytes);
+        if (count > first_count) memcpy(cursor + first_bytes, ring->storage, total_bytes - first_bytes);
     }
-
-    for (index = 0U; index < requested; ++index) {
-        void *destination = (cursor == NULL) ? NULL : (void *)(cursor + (index * ring->elem_size));
-        mring_err_t status = mring_pop(ring, destination);
-        if (status == MRING_ERR_EMPTY) {
-            return MRING_OK;
-        }
-        if (status != MRING_OK) {
-            return status;
-        }
-        *popped = *popped + 1U;
-    }
-
+    mring_store_tail_publish(ring, tail + (uint32_t)count);
+    *popped = count;
+    mring_assert_invariants(ring);
     return MRING_OK;
 }
 
 mring_err_t mring_push_overwrite(mring_t *ring, const void *element)
 {
-    uint32_t head = 0U;
-    uint32_t tail = 0U;
-
     if ((ring == NULL) || (element == NULL)) {
         return MRING_ERR_NULL;
     }
 
-#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_ATOMIC
+#if MRING_CONCURRENCY_MODE != MRING_CONCURRENCY_SINGLE_CONTEXT
     return MRING_ERR_UNSUPPORTED;
 #else
+    uint32_t head = 0U;
+    uint32_t tail = 0U;
     head = ring->head;
     tail = ring->tail;
     if (mring_count_from(head, tail) == ring->capacity) {
@@ -520,8 +635,19 @@ mring_err_t mring_clear(mring_t *ring)
     if (ring == NULL) {
         return MRING_ERR_NULL;
     }
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SINGLE_CONTEXT
     ring->head = 0U;
     ring->tail = 0U;
+#else
+    mring_atomic_store_relaxed32(&ring->head, 0U);
+    mring_atomic_store_relaxed32(&ring->tail, 0U);
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_SHADOW || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW
+    ring->producer_cached_tail = 0U;
+    ring->consumer_cached_head = 0U;
+#endif
+#endif
     mring_assert_invariants(ring);
     return MRING_OK;
 }
@@ -535,8 +661,19 @@ mring_err_t mring_test_set_counters(mring_t *ring, uint32_t head, uint32_t tail)
     if ((head - tail) > ring->capacity) {
         return MRING_ERR_INVALID;
     }
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SINGLE_CONTEXT
     ring->head = head;
     ring->tail = tail;
+#else
+    mring_atomic_store_relaxed32(&ring->head, head);
+    mring_atomic_store_relaxed32(&ring->tail, tail);
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_SHADOW || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW
+    ring->producer_cached_tail = tail;
+    ring->consumer_cached_head = head;
+#endif
+#endif
     mring_assert_invariants(ring);
     return MRING_OK;
 }

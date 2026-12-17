@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "status": "frozen_execution_pending",
+  "frozen_utc": "2026-12-16",
+  "reuse": {
+    "source_manifest": "throughput_matrix_manifest.json",
+    "compatible_completed_files": [
+      "results/throughput-matrix/c16-p1-b1.csv",
+      "results/throughput-matrix/c16-p8-b4.csv",
+      "results/throughput-matrix/c256-p8-b8.csv",
+      "results/throughput-matrix/c256-p256-b16.csv",
+      "results/throughput-matrix/c1024-p32-b4.csv",
+      "results/throughput-matrix/c1024-p64-b8.csv",
+      "results/throughput-matrix/c65536-p64-b64.csv",
+      "results/throughput-matrix/c65536-p256-b1.csv"
+    ],
+    "retained_workloads": ["single_thread_push_pop", "saturated_concurrent", "single_thread_bulk"],
+    "reuse_limit": "These rows count only for their exact existing throughput semantics; none count as latency or occupancy samples."
+  },
+  "required_implementations": [
+    "corrected_compact_baseline", "single_context_single_thread_only", "spsc_atomic",
+    "spsc_padded", "spsc_shadow", "spsc_padded_shadow", "conventional_acquire_release",
+    "mutex_reference", "boost_lockfree_spsc", "zero_copy_profiles"
+  ],
+  "required_workloads": [
+    "single_thread_push_pop", "bulk_throughput", "saturated_concurrent", "ping_pong_rtt",
+    "open_loop_paced_one_way_25_50_75_90_100_110_percent", "bursty", "near_empty",
+    "near_full", "controlled_occupancy_10_25_50_75_90_percent", "backpressure",
+    "mixed_single_batch_1_4_8_16_64", "zero_copy_e2e_small_large"
+  ],
+  "primary_repetitions": 15,
+  "minimum_latency_samples_per_repetition": 100000,
+  "configurations": [
+    {"id":"small-pingpong","capacity":16,"payload_bytes":1,"batch_size":1,"workloads":["ping_pong_rtt"]},
+    {"id":"open-paced","capacity":256,"payload_bytes":8,"batch_size":4,"workloads":["open_loop_paced_one_way_25_50_75_90_100_110_percent"]},
+    {"id":"burst-medium","capacity":1024,"payload_bytes":32,"batch_size":8,"workloads":["bursty","near_empty"]},
+    {"id":"near-full-large","capacity":65536,"payload_bytes":256,"batch_size":64,"workloads":["near_full","backpressure"]},
+    {"id":"controlled-small","capacity":16,"payload_bytes":8,"batch_size":4,"workloads":["controlled_occupancy_10_25_50_75_90_percent"]},
+    {"id":"mixed-medium","capacity":1024,"payload_bytes":64,"batch_size":64,"workloads":["mixed_single_batch_1_4_8_16_64"]},
+    {"id":"zerocopy-1k","capacity":1024,"payload_bytes":1024,"batch_size":8,"workloads":["zero_copy_e2e_small_large"]},
+    {"id":"zerocopy-4k","capacity":1024,"payload_bytes":4096,"batch_size":8,"workloads":["zero_copy_e2e_small_large"]}
+  ],
+  "open_loop_offered_load_percent": [25,50,75,90,100,110],
+  "controlled_occupancy_percent": [10,25,50,75,90],
+  "latency_samples_file": "per repetition, lossless raw item/RTT samples; never replaced with run percentiles",
+  "execution_controls": {"rotate_order_seed": 1592598566, "affinity": {"producer_cpu":0,"consumer_cpu":2}, "timeout_seconds": 180, "warmup_seconds": 2},
+  "validation": {"require_15_repetitions":true,"require_payload_integrity":true,"require_sample_count":true,"require_percentile_order":true,"require_occupancy_bounds":true,"validator_must_fail_on_missing":true},
+  "execution_status": "partial",
+  "completed_nonacceptance_subset": {"file":"results/closure/workloads.jsonl","rows":360,"workloads":["pingpong","saturated"],"configuration":{"capacity":256,"payload_bytes":32,"batch_size_argument":8},"implementations":["spsc_atomic","spsc_padded","spsc_shadow","spsc_padded_shadow","corrected","conventional","mutex","boost","zc_atomic","zc_padded","zc_shadow","zc_padded_shadow"],"repetitions_per_workload_implementation":15,"individual_latency_samples_per_repetition":100000,"raw_samples":"results/closure/raw/*.csv.gz","summary":"results/closure/summary.csv","plot":"results/closure/latency-comparison.png","subset_validator":"benchmarks/validate_latency_subset.py passed"},
+  "completed_mandatory_entries": 0,
+  "remaining_entries": "all entries in the frozen manifest; the additional 360-row latency subset does not match the broader required configuration/workload matrix",
+  "inapplicable": {"single_context_single_thread_only":["saturated_concurrent","ping_pong_rtt","open_loop_paced_one_way_25_50_75_90_100_110_percent","bursty","near_empty","near_full","backpressure","mixed_single_batch_1_4_8_16_64"],"boost_payloads_over_256":"Current benchmark adapter uses a fixed payload wrapper; extend adapter before 1024/4096 comparisons."}
+}

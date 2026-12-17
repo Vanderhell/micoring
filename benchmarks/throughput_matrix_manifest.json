@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "purpose": "resumable comparative throughput subset; does not satisfy full latency/occupancy benchmark acceptance",
+  "status": "completed_throughput_subset",
+  "repetitions": 15,
+  "iterations_per_repetition": 20000,
+  "execution_seed": 1592598566,
+  "configurations": [
+    {"capacity": 16, "payload_bytes": 1, "batch_size": 1},
+    {"capacity": 16, "payload_bytes": 8, "batch_size": 4},
+    {"capacity": 256, "payload_bytes": 8, "batch_size": 8},
+    {"capacity": 256, "payload_bytes": 256, "batch_size": 16},
+    {"capacity": 1024, "payload_bytes": 32, "batch_size": 4},
+    {"capacity": 1024, "payload_bytes": 64, "batch_size": 8},
+    {"capacity": 65536, "payload_bytes": 64, "batch_size": 64},
+    {"capacity": 65536, "payload_bytes": 256, "batch_size": 1}
+  ],
+  "implementations": [
+    "historical-a6f91ee (historical only; unsafe concurrent behavior excluded from correctness comparisons)",
+    "corrected compact baseline", "Atomic", "Padded", "Shadow", "Padded+Shadow",
+    "conventional acquire/release reference", "mutex reference", "Boost SPSC if available"
+  ],
+  "workloads_present_in_current_executable": ["single_thread_push_pop", "saturated_concurrent", "single_thread_bulk"],
+  "workloads_still_missing": ["ping_pong_rtt", "open_loop_paced_one_way", "bursty", "near_empty", "near_full", "controlled_occupancy", "backpressure", "mixed_single_and_batch", "per_item_latency_quantiles", "occupancy_distribution"],
+  "reproduction": "python benchmarks/run_matrix.py --iterations 20000 --repetitions 15 --capacity <C> --payload-bytes <P> --batch-size <B> --seed 1592598566 --output <csv> --resume <label=exe...>",
+  "affinity": {"producer_cpu": 0, "consumer_cpu": 2, "single_thread_cpu": 0},
+  "results_directory": "benchmarks/results/throughput-matrix/",
+  "execution_results": {
+    "status": "complete",
+    "raw_files": 8,
+    "repetitions_per_implementation_configuration": 15,
+    "implementations_executed": ["historical-a6f91ee", "corrected compact baseline", "Atomic", "Padded", "Shadow", "Padded+Shadow", "conventional acquire/release reference", "mutex reference"],
+    "boost_spsc": "not present in outputs; optional Boost dependency was not detected by this CMake build",
+    "per_item_latency_and_occupancy": "not measured by this throughput harness"
+  }
+}

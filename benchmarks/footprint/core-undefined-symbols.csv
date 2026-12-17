@@ -1,0 +1,12 @@
+build,undefined_core_symbols
+historical-a6f91ee,
+single-context,
+single-context-zero-copy,
+spsc-atomic,
+spsc-atomic-zero-copy,
+spsc-padded,
+spsc-padded-zero-copy,
+spsc-shadow,
+spsc-shadow-zero-copy,
+spsc-padded-shadow,
+spsc-padded-shadow-zero-copy,

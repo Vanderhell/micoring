@@ -12,13 +12,27 @@
 extern "C" {
 #endif
 
-#include "mring_config.h"
+#include <mring_config.h>
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 typedef int32_t mring_err_t;
+
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW
+#if defined(_MSC_VER)
+#define MRING_ALIGN_CACHE __declspec(align(MRING_CACHE_LINE_SIZE))
+#elif defined(__GNUC__) || defined(__clang__)
+#define MRING_ALIGN_CACHE __attribute__((aligned(MRING_CACHE_LINE_SIZE)))
+#else
+#error "spsc-padded requires a supported cache alignment compiler adapter"
+#endif
+#if (MRING_CACHE_LINE_SIZE < 8)
+#error "MRING_CACHE_LINE_SIZE must be at least 8"
+#endif
+#endif
 
 #define MRING_OK ((mring_err_t)0)
 #define MRING_ERR_NULL ((mring_err_t)-1)
@@ -30,15 +44,46 @@ typedef int32_t mring_err_t;
 #define MRING_ERR_UNSUPPORTED ((mring_err_t)-7)
 #define MRING_ERR_BUSY ((mring_err_t)-8)
 
+#if (MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED || \
+     MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW) && defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable: 4324) /* Intentional cache-line padding in this profile. */
+#endif
 typedef struct {
     uint8_t *storage;
     size_t storage_size;
     size_t elem_size;
     uint32_t capacity;
     uint32_t mask;
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW
+    MRING_ALIGN_CACHE uint32_t head;
+    uint32_t producer_cached_tail;
+    uint8_t producer_line_padding[MRING_CACHE_LINE_SIZE - 8];
+    MRING_ALIGN_CACHE uint32_t tail;
+    uint32_t consumer_cached_head;
+    uint8_t consumer_line_padding[MRING_CACHE_LINE_SIZE - 8];
+#elif MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_SHADOW
     uint32_t head;
     uint32_t tail;
+    uint32_t producer_cached_tail;
+    uint32_t consumer_cached_head;
+#else
+    uint32_t head;
+    uint32_t tail;
+#endif
 } mring_t;
+#if (MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED || \
+     MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW) && defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
+#if MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED || \
+    MRING_CONCURRENCY_MODE == MRING_CONCURRENCY_SPSC_PADDED_SHADOW
+MRING_STATIC_ASSERT(padded_head_offset, (offsetof(mring_t, head) % MRING_CACHE_LINE_SIZE) == 0U);
+MRING_STATIC_ASSERT(padded_tail_offset, (offsetof(mring_t, tail) % MRING_CACHE_LINE_SIZE) == 0U);
+MRING_STATIC_ASSERT(padded_size_alignment, (sizeof(mring_t) % MRING_CACHE_LINE_SIZE) == 0U);
+#endif
 
 const char *mring_err_str(mring_err_t err);
 

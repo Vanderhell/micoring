@@ -1,6 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
 project(micoring_install_consumer LANGUAGES C)
-
 find_package(micoring CONFIG REQUIRED)
 
 add_executable(micoring_install_consumer main.c)

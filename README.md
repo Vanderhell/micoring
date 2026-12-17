@@ -1,82 +1,79 @@
 # micoring
 
-[![CI](https://github.com/Vanderhell/micoring/actions/workflows/ci.yml/badge.svg)](https://github.com/Vanderhell/micoring/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+`micoring` is a small, fixed-capacity C99 ring buffer for caller-owned storage.
+It performs no allocation and uses no internal mutex. The default profile is
+single-context and compact. Optional SPSC profiles support one producer and one
+consumer; a separate zero-copy API exposes bounded byte spans when the caller
+needs direct ownership of ring storage.
 
-`micoring` is a fixed-capacity ring buffer for caller-owned storage.
+## Features
 
-The default build is portable single-context C99. An optional `MRING_CONCURRENCY_SPSC_ATOMIC`
-configuration supports one producer and one consumer with release/acquire publication on
-supported compiler backends. The library does not perform internal locking, does not allocate,
-and does not provide pointer-borrow APIs.
+- Copy-based push, pop, peek, and bounded two-span batch operations.
+- Single-context, Atomic, Padded, Shadow, and Padded+Shadow SPSC profiles.
+- Optional reservation-based zero-copy API in `mring_zc.h`.
+- C99 core, C++-compatible headers, caller-owned control and payload storage.
 
-## Highlights
-
-- Caller-owned fixed storage
-- Sized initialization with overflow checks
-- Copy-based push, pop, peek, and `peek_at`
-- Batch push/pop with exact transferred counts
-- Stable public ABI based on fixed-width integers and `size_t`
-- CMake package export and `add_subdirectory` support
-
-## Quick Start
+## Quick start
 
 ```c
 #include "mring.h"
 #include <stdint.h>
 
-typedef struct {
-    uint16_t id;
-    uint16_t state;
-    uint32_t reading;
-} sample_t;
-
-static uint8_t storage[8U * sizeof(sample_t)];
 static mring_t ring;
+static uint32_t storage[16];
 
-int app_init(void)
+int main(void)
 {
-    return mring_init(&ring, storage, sizeof(storage), 8U, sizeof(sample_t));
+    uint32_t value = 42U, result = 0U;
+    if (mring_init(&ring, storage, sizeof storage, 16U, sizeof storage[0]) != MRING_OK)
+        return 1;
+    if (mring_push(&ring, &value) != MRING_OK) return 2;
+    if (mring_pop(&ring, &result) != MRING_OK) return 3;
+    return result == value ? 0 : 4;
 }
 ```
 
-## Concurrency Model
-
-- `MRING_CONCURRENCY_SINGLE_CONTEXT`: default. One execution context owns one ring instance at a time. Any task/thread/ISR/core sharing requires external serialization.
-- `MRING_CONCURRENCY_SPSC_ATOMIC`: optional. One producer owns `push`; one consumer owns `pop` and `peek`. Generic snapshot queries are still quiescent or externally synchronized operations.
-- `mring_push_overwrite()` is not a concurrent SPSC primitive. In atomic mode it returns `MRING_ERR_UNSUPPORTED`.
-
 ## Build
 
-### CMake
-
-```bash
-cmake -S . -B build -DMRING_BUILD_TESTS=ON -DMRING_CONCURRENCY_MODE=single-context
+```sh
+cmake -S . -B build -DMRING_BUILD_TESTS=ON \
+  -DMRING_CONCURRENCY_MODE=single-context
 cmake --build build
-ctest --test-dir build
+ctest --test-dir build --output-on-failure
 ```
 
-### Make
+Select an SPSC profile with `-DMRING_CONCURRENCY_MODE=spsc-atomic`,
+`spsc-padded`, `spsc-shadow`, or `spsc-padded-shadow`. The producer and consumer
+must be the only concurrent owners of an instance. Padded profiles require the
+configured control-object alignment. Single-context remains the compact
+default.
 
-```bash
-make
-```
+## Zero-copy and external DMA
 
-`CC`, `CPPFLAGS`, `CFLAGS`, and `LDFLAGS` are honored.
+The separate `mring_zc_t` API reserves one or two caller-owned spans. A writer
+fills a reservation then commits the completed prefix; a reader processes a
+reservation then releases the consumed prefix. Cancellation makes no progress.
+Pointers expire as soon as the lease is completed or cancelled.
+
+The library does not control DMA. An external adapter must verify that memory
+is device-accessible and correctly aligned, perform platform cache maintenance
+and device barriers, retain the lease while hardware may access it, wait for
+confirmed completion or quiescence, then commit/release/cancel safely. CPU
+atomics do not synchronize DMA. A small ESP32-S3 example is in
+[`examples/esp32s3-zc-dma`](examples/esp32s3-zc-dma); it is not installed with
+the library and is not part of the portable core.
 
 ## Documentation
 
 - [API reference](docs/API_REFERENCE.md)
-- [Cookbook](docs/COOKBOOK.md)
-- [Design notes](docs/DESIGN.md)
-- [Porting guide](docs/PORTING_GUIDE.md)
-- [Troubleshooting](docs/TROUBLESHOOTING.md)
+- [Concurrency](docs/CONCURRENCY.md)
+- [Memory layout](docs/MEMORY_LAYOUT.md)
+- [Zero-copy reservations and external DMA contract](docs/ZERO_COPY_ARCHITECTURE.md)
+- [Minimal DMA integration contract](docs/DMA_INTEGRATION.md)
+- [Performance summary](docs/PERFORMANCE.md)
 - [Verification status](docs/VERIFICATION.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security](SECURITY.md)
+- [Porting guide](docs/PORTING_GUIDE.md)
 - [Changelog](CHANGELOG.md)
 
-## Release Policy
-
-Releases are tag-based. The repository workflow only creates GitHub releases for pushed tags
-matching `v*`; branch pushes do not create releases.
+Detailed historical benchmarks and out-of-scope experiments are preserved in
+the verified local archive described in `docs/VERIFICATION.md`.

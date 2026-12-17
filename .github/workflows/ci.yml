@@ -15,7 +15,7 @@ jobs:
       matrix:
         compiler: [gcc, clang]
         standard: [99, 11]
-        concurrency: [single-context, spsc-atomic]
+        concurrency: [single-context, spsc-atomic, spsc-padded, spsc-shadow, spsc-padded-shadow]
     steps:
       - name: Checkout
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
@@ -32,10 +32,74 @@ jobs:
 
   windows-msvc:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+        concurrency: [single-context, spsc-atomic, spsc-padded, spsc-shadow, spsc-padded-shadow]
+        standard: [99, 11]
     steps:
       - name: Checkout
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
       - name: Configure
-        run: cmake -S . -B build -DMRING_BUILD_TESTS=ON -DMRING_CONCURRENCY_MODE=single-context
+        run: cmake -S . -B build -DMRING_BUILD_TESTS=ON -DMRING_CONCURRENCY_MODE=${{ matrix.concurrency }} -DCMAKE_C_STANDARD=${{ matrix.standard }}
+      - name: Build
+        run: cmake --build build --config ${{ matrix.configuration }}
+      - name: Test
+        run: ctest --test-dir build -C ${{ matrix.configuration }} --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sanitizer: address-undefined
+            concurrency: single-context
+          - sanitizer: address-undefined
+            concurrency: spsc-atomic
+          - sanitizer: address-undefined
+            concurrency: spsc-padded
+          - sanitizer: address-undefined
+            concurrency: spsc-shadow
+          - sanitizer: address-undefined
+            concurrency: spsc-padded-shadow
+          - sanitizer: thread
+            concurrency: spsc-atomic
+          - sanitizer: thread
+            concurrency: spsc-padded
+          - sanitizer: thread
+            concurrency: spsc-shadow
+          - sanitizer: thread
+            concurrency: spsc-padded-shadow
+    steps:
+      - name: Checkout
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+      - name: Configure
+        run: |
+          if [ "${{ matrix.sanitizer }}" = "thread" ]; then
+            flags="-fsanitize=thread -fno-omit-frame-pointer"
+          else
+            flags="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          cmake -S . -B build -DMRING_BUILD_TESTS=ON -DMRING_CONCURRENCY_MODE=${{ matrix.concurrency }} -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="$flags"
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  benchmark-smoke:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        concurrency: [spsc-atomic, spsc-padded, spsc-shadow, spsc-padded-shadow]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+      - name: Configure
+        run: cmake -S . -B build -DMRING_BUILD_TESTS=ON -DMRING_BUILD_BENCHMARKS=ON -DMRING_CONCURRENCY_MODE=${{ matrix.concurrency }}
       - name: Build
         run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure

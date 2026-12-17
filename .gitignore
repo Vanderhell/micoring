@@ -1,5 +1,8 @@
 # Build outputs
 build/
+build-*/
+generated/
+__pycache__/
 dist/
 out/
 bin/
@@ -18,6 +21,8 @@ test_all.exe
 *.dll
 *.dylib
 *.exe
+*.tmp
+/benchmark-boxplots.png
 
 # CMake / Ninja / Make
 CMakeCache.txt
