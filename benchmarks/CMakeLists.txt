@@ -28,7 +28,10 @@ endif()
 # Per-item latency workloads use a separate executable so their sample stream
 # and occupancy instrumentation do not perturb the existing throughput runs.
 add_executable(micoring_bench_workloads bench_workloads.cpp)
-target_compile_features(micoring_bench_workloads PRIVATE cxx_std_14)
+# This harness allocates Ring/ZRing objects whose embedded control structures
+# can be cache-line over-aligned. C++17 aligned new/delete is required so new
+# and delete use matching alignment-aware allocation functions on MSVC.
+target_compile_features(micoring_bench_workloads PRIVATE cxx_std_17)
 target_link_libraries(micoring_bench_workloads PRIVATE micoring Threads::Threads)
 if(Boost_FOUND)
     target_include_directories(micoring_bench_workloads PRIVATE ${Boost_INCLUDE_DIRS})
