@@ -3,10 +3,10 @@
 ## Cleanup snapshot
 
 Before moving or archiving any active files, the full working tree was copied
-to `C:\Users\vande\AppData\Local\Temp\micoring-preserve-20261217-221302`.
+to a local recovery snapshot named `micoring-preserve-20261217-221302`.
 Every relative path, byte length, and SHA-256 digest was checked against the
 source. Verification reported 31,039 files and 4,090,532,497 bytes; the
-manifest is `C:\Users\vande\AppData\Local\Temp\micoring-preserve-20261217-221302.sha256.tsv`.
+manifest is `micoring-preserve-20261217-221302.sha256.tsv`.
 The archive includes modified and untracked work and remains the recovery copy.
 
 ## Focused post-cleanup test campaign

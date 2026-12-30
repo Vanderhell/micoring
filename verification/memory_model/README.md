@@ -7,8 +7,10 @@ These scoped checks use GenMC v0.20.0, built from commit `fab5bba` with LLVM
 RC11 using C11 atomic operations. The driver is `run_genmc.sh`; set `GENMC` if
 the executable is not at `/root/genmc-build/bin/genmc`.
 
+From the repository root in WSL or Linux:
+
 ```sh
-wsl -d Ubuntu -- bash /mnt/c/Users/vande/Desktop/github/audited/micoring/micoring/verification/memory_model/run_genmc.sh
+bash verification/memory_model/run_genmc.sh
 ```
 
 ## Models

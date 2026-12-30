@@ -8,8 +8,8 @@ samples retained where applicable. The accepted archive had 3,495 valid rows,
 zero missing, zero invalid, zero unexpected; its validator exited 0. A matched
 WSL campaign had 3,720 valid rows. The raw datasets, executable identities,
 logs, plots, and campaign status files are preserved in the verified external
-snapshot at
-`C:\Users\vande\AppData\Local\Temp\micoring-preserve-20261217-221302`.
+snapshot named
+`micoring-preserve-20261217-221302`.
 They were moved out of the active repository during minimization. The paths in
 the archived copy remain `benchmarks/results/...`.
 

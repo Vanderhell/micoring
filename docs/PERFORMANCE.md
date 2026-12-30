@@ -11,10 +11,10 @@ universally fastest.
 The accepted historical SPSC benchmark set contains 3,495 records, including
 15 repetitions for each required primary configuration. A separate matched
 WSL campaign contains 3,720 records. Raw data and executable identities are
-preserved in the verified local archive at
-`C:\Users\vande\AppData\Local\Temp\micoring-preserve-20261217-221302`;
+preserved in the verified external archive named
+`micoring-preserve-20261217-221302`;
 the archive manifest is
-`C:\Users\vande\AppData\Local\Temp\micoring-preserve-20261217-221302.sha256.tsv`.
+`micoring-preserve-20261217-221302.sha256.tsv`.
 The records are archived evidence and are not part of this minimized checkout.
 They must not be mixed across Windows and WSL when ranking absolute timings.
 
